@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-anyhow = "1.0.102"
-helper_lib = { git = "https://github.com/rayzinnz/rust-helper-lib.git", features = ["log", "datetime"] }
+anyhow = "1"
+chrono = "0.x"
+helper_lib = { git = "https://github.com/rayzinnz/rust-helper-lib.git", features = ["log", "datetime", "llm", "quitter", "sql"] }
 log = "0.x"
+pst_reader = { git = "https://github.com/rayzinnz/pst-reader.git" }
+rusqlite = { version = "0.x", features = ["bundled"] }
 simplelog = "0.x"
-chrono = "0.4.44"
