@@ -11,12 +11,13 @@ pub struct LMMModel {
 	pub model_type: String,
 	pub url_base: String,
 	pub cf_access_client_id: String,
-	pub cf_access_client_secret_env: String,
+	pub cf_access_client_secret: String,
 	pub max_tokens: u32,
 }
 
 //TODO move to config.toml
 pub const DB_PATH_STR:&str = r"C:\Users\hrag\dbs\pst-analyser.db";
+// pub const DB_FILES_PATH_STR:&str = r"C:\Users\hrag\dbs\pst-analyser.db";
 
 pub fn initialise_database(db_path:&Path) -> Result<()> {
 	//include external string
@@ -29,15 +30,34 @@ pub fn msg_exists(db_path:&Path, msg_crc: i32) -> Result<bool> {
 	Ok(query_to_i64(db_path, &sql)?.is_some())
 }
 
-pub fn insert_contact(db_path:&Path, name:&str, email:&str) -> Result<i64> {
-	let sql = db!(r#"SELECT contact_rid FROM contacts c WHERE c.email = {}"#, email.to_string());
-	if let Some(contact_rid) = query_to_i64(db_path, &sql)? {
+pub fn insert_contact(db_path:&Path, name:&str, email:&str, ex_email:&str) -> Result<i64> {
+	let sql:String;
+	sql = db!(r#"SELECT contact_rid,email,ex_email FROM contacts c WHERE (c.email = {} OR c.ex_email = {})"#, email.to_string(), ex_email.to_string());
+	if let Some(row) = query_single_row_to_tuple::<(i64,String,String)>(db_path, &sql)? {
+		let contact_rid = row.0;
+		let email2 = row.1;
+		let ex_email2 = row.2;
+		if email2==email && ex_email2==ex_email {
+			return Ok(contact_rid);
+		}
+		if email2.is_empty() && !email.is_empty() {
+			let sql = db!("UPDATE contacts SET email = {} WHERE contact_rid = {}", email.to_string(), contact_rid);
+			execute_batch(db_path, &sql);
+		}
+		if ex_email2.is_empty() && !ex_email.is_empty() {
+			let sql = db!("UPDATE contacts SET ex_email = {} WHERE contact_rid = {}", ex_email.to_string(), contact_rid);
+			execute_batch(db_path, &sql);
+		}
 		return Ok(contact_rid);
 	};
+	// if let Some(contact_rid) = query_to_i64(db_path, &sql)? {
+	// 	return Ok(contact_rid);
+	// };
 	let sql = db!(
-		r#"INSERT INTO contacts (name,email) VALUES ({},{})"#,
+		r#"INSERT INTO contacts (name,email,ex_email) VALUES ({},{},{})"#,
 		name.to_string(),
 		email.to_string(),
+		ex_email.to_string(),
 	);
 	Ok(execute_return_last_rowid(db_path, &sql)?)
 }
@@ -45,26 +65,22 @@ pub fn insert_contact(db_path:&Path, name:&str, email:&str) -> Result<i64> {
 pub fn insert_msg(
 	db_path: &Path,
 	msg_crc: i32,
-	received_date: DateTime<Utc>,
+	received_time: DateTime<Utc>,
 	subject: &str,
 	sent_time: Option<DateTime<Utc>>,
-	normalized_subject: &str,
-	conversation_topic: &str,
+	conversation: &str,
 	sender_contact_rid: i64,
-	recipient_contact_rid: i64,
 	text: &str,
 	html: &str,
 	parent_msg_crc: Option<i32>
 ) -> Result<()> {
 
 	let msg_crc = dbfmt_t(&msg_crc);
-	let received_date = dbfmt_t(&received_date);
+	let received_time = dbfmt_t(&received_time);
 	let subject = dbfmt_t(&subject.to_string());
 	let sent_time = dbfmt(sent_time);
-	let normalized_subject = dbfmt_t(&normalized_subject.to_string());
-	let conversation_topic = dbfmt_t(&conversation_topic.to_string());
+	let conversation = dbfmt_t(&conversation.to_string());
 	let sender_contact_rid = dbfmt_t(&sender_contact_rid);
-	let recipient_contact_rid = dbfmt_t(&recipient_contact_rid);
 	let text = dbfmt_t(&text.to_string());
 	let html = dbfmt_t(&html.to_string());
 	let parent_msg_crc = dbfmt(parent_msg_crc);
@@ -73,26 +89,22 @@ pub fn insert_msg(
 		r#"INSERT INTO msgs
 (
 	msg_crc
-	,received_date
+	,received_time
 	,subject
 	,sent_time
-	,normalized_subject
-	,conversation_topic
+	,conversation
 	,sender_contact_rid
-	,recipient_contact_rid
 	,text
 	,html
 	,parent_msg_crc
 ) VALUES
 (
 	{msg_crc}
-	,{received_date}
+	,{received_time}
 	,{subject}
 	,{sent_time}
-	,{normalized_subject}
-	,{conversation_topic}
+	,{conversation}
 	,{sender_contact_rid}
-	,{recipient_contact_rid}
 	,{text}
 	,{html}
 	,{parent_msg_crc}
@@ -164,7 +176,12 @@ pub fn insert_attachment(db_path: &Path, msg_crc:i32, file_crc:i64, content_id: 
 }
 
 pub fn sql_get_msgs_without_markdown() -> String {
-	String::from(r#"SELECT m.msg_crc FROM msgs m WHERE m.md IS NULL AND m.parent_msg_crc IS NULL"#)
+	String::from(r#"SELECT m.msg_crc FROM msgs m WHERE m.md IS NULL AND m.html IS NOT NULL AND m.parent_msg_crc IS NULL"#)
+}
+
+pub fn get_msg_html(db_path: &Path, msg_crc:&i32) -> Result<String> {
+	let sql = format!("SELECT m.html FROM msgs m WHERE m.msg_crc = {}", msg_crc);
+	Ok(query_to_string(db_path, &sql)?.unwrap_or_default())
 }
 
 // pub fn get_msgcontents_by_crc(db_path:&Path, msg_crc: &i32) -> Result<MsgContents> {
@@ -304,7 +321,7 @@ WHERE is_active=1
 				model_type: model_type,
 				url_base: row.1,
 				cf_access_client_id: row.2,
-				cf_access_client_secret_env: row.3,
+				cf_access_client_secret: row.3,
 				max_tokens: row.4
 			})
 		}

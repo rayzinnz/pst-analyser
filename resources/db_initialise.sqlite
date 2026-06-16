@@ -1,0 +1,110 @@
+﻿--sqlite3 C:\Users\hrag\dbs\pst-analyser.db
+
+
+CREATE TABLE IF NOT EXISTS contacts
+(
+contact_rid INTEGER PRIMARY KEY AUTOINCREMENT
+,name TEXT COLLATE NOCASE
+,email TEXT COLLATE NOCASE
+,ex_email TEXT COLLATE NOCASE
+);
+CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_email ON contacts(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_ex_email ON contacts(ex_email);
+
+CREATE TABLE IF NOT EXISTS msgs
+(
+msg_crc INTEGER PRIMARY KEY
+,received_time TEXT
+,subject TEXT COLLATE NOCASE
+,sent_time TEXT
+,conversation TEXT
+,sender_contact_rid INT REFERENCES contacts(contact_rid)
+,text TEXT COLLATE NOCASE
+,html TEXT COLLATE NOCASE
+,md TEXT COLLATE NOCASE
+,md_summary TEXT
+,parent_msg_crc INT REFERENCES msgs(msg_crc)
+);
+-- CREATE UNIQUE INDEX IF NOT EXISTS idx_msgs_crc ON msgs(msg_crc);
+CREATE INDEX IF NOT EXISTS idx_msgs_parent_msg_crc ON msgs(parent_msg_crc);
+CREATE INDEX IF NOT EXISTS idx_msgs_date ON msgs(received_time);
+CREATE INDEX IF NOT EXISTS idx_msgs_conversation_topic ON msgs(conversation);
+
+CREATE TABLE IF NOT EXISTS recipients
+(
+recipient_rid INTEGER PRIMARY KEY AUTOINCREMENT
+,msg_crc INT REFERENCES msgs(msg_crc)
+,contact_rid INT REFERENCES contacts(contact_rid)
+);
+CREATE INDEX IF NOT EXISTS idx_recipients_msg ON recipients(msg_crc);
+CREATE INDEX IF NOT EXISTS idx_recipients_contact ON recipients(contact_rid);
+
+CREATE TABLE IF NOT EXISTS files
+(
+file_crc INTEGER PRIMARY KEY
+,filename TEXT COLLATE NOCASE
+,mimetype TEXT
+,filedata BLOB
+,description TEXT
+);
+-- CREATE UNIQUE INDEX IF NOT EXISTS idx_files_crc ON files(file_crc);
+
+CREATE TABLE IF NOT EXISTS attachments
+(
+att_rid INTEGER PRIMARY KEY AUTOINCREMENT
+,msg_crc INT REFERENCES msgs(msg_crc)
+,file_crc INT REFERENCES files(file_crc)
+,content_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(msg_crc);
+
+CREATE TABLE IF NOT EXISTS models
+(
+model_rid INTEGER PRIMARY KEY
+,is_active INT
+,model_type TEXT
+,url_base TEXT
+,cf_access_client_id TEXT
+,cf_access_client_secret_env TEXT
+,max_tokens INT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_models_model_type ON models(model_type);
+INSERT INTO models SELECT 1, 1, 'embedding','https://emb.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',2048 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'embedding');
+INSERT INTO models SELECT 2, 1, 'vlm','https://vlm.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'vlm');
+INSERT INTO models SELECT 3, 1, 'summarise','https://vlm.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'summarise');
+
+CREATE TABLE IF NOT EXISTS token_counts
+(
+model_rid INT REFERENCES models(model_rid)
+,msg_crc INT REFERENCES msgs(msg_crc)
+,full_count INT
+,summary_count INT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_token_counts ON token_counts(model_rid,msg_crc);
+
+CREATE TABLE IF NOT EXISTS embeddings
+(
+model_rid INT REFERENCES models(model_rid)
+,msg_crc INT REFERENCES msgs(msg_crc)
+,i INT
+,v FLOAT
+,UNIQUE (model_rid,msg_crc,i)
+);
+CREATE INDEX IF NOT EXISTS idx_embeddings ON embeddings(model_rid,msg_crc);
+
+
+--fts5 for body md
+CREATE VIRTUAL TABLE IF NOT EXISTS fi USING fts5(md, content='msgs', content_rowid='msg_crc');
+-- Triggers to keep the FTS index up to date.
+CREATE TRIGGER IF NOT EXISTS msgs_ai AFTER INSERT ON msgs BEGIN
+  INSERT INTO fi(rowid, md) VALUES (new.msg_crc, new.md);
+END;
+CREATE TRIGGER IF NOT EXISTS msgs_ad AFTER DELETE ON msgs BEGIN
+  INSERT INTO fi(fi, rowid, md) VALUES('delete', old.msg_crc, old.md);
+END;
+CREATE TRIGGER IF NOT EXISTS msgs_au AFTER UPDATE ON msgs BEGIN
+  INSERT INTO fi(fi, rowid, md) VALUES('delete', old.msg_crc, old.md);
+  INSERT INTO fi(rowid, md) VALUES (new.msg_crc, new.md);
+END;
+
