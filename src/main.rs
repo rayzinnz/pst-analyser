@@ -1,8 +1,8 @@
-﻿use std::{env, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering}}, thread};
+﻿use std::{path::{Path}, sync::{Arc, atomic::{AtomicBool, Ordering}}, thread};
 
 use anyhow::{Result, bail};
 use crc_fast::{crc32_iso_hdlc, crc64_nvme};
-use helper_lib::markdown::html_to_markdown;
+use helper_lib::{llm::{self, LLMCloudflare, LLMEndpoint, LLMHost}, markdown::html_to_markdown};
 use log::*;
 use pst_reader::{self, structs::*};
 
@@ -32,6 +32,18 @@ async fn main() -> Result<()> {
         get_markdowns(keep_going_flag).await?;
     }
 
+    if keep_going.load(Ordering::Relaxed) {
+        info!("Starting get_markdown_token_counts");
+        let keep_going_flag = keep_going.clone();
+        get_markdown_token_counts(keep_going_flag).await?;
+    }
+
+    if keep_going.load(Ordering::Relaxed) {
+        info!("Starting summarise_long_markdown");
+        let keep_going_flag = keep_going.clone();
+        summarise_long_markdown(keep_going_flag).await?;
+    }
+    
     Ok(())
 }
 
@@ -86,6 +98,125 @@ async fn get_markdowns(keep_going: Arc<AtomicBool>) -> Result<()> {
         let html = sql::get_msg_html(db_path, msg_crc)?;
         let md = html_to_markdown(&html)?;
         sql::add_markdown_to_msg(db_path, msg_crc, md)?
+    }
+
+    Ok(())
+}
+
+async fn get_markdown_token_counts(keep_going: Arc<AtomicBool>) -> Result<()> {
+    let db_path = Path::new(sql::DB_PATH_STR);
+    
+    let embedding_model = sql::get_llm_model(db_path, "embedding".to_string())?;
+    
+    // let embedding_endpoint = LLMEndpoint::Cloudflare(LLMCloudflare { 
+    //     url: embedding_model.url_base, 
+    //     access_client_id: embedding_model.cf_access_client_id, 
+    //     access_client_secret: embedding_model.cf_access_client_secret
+    // });
+
+    let embedding_endpoint = LLMEndpoint::Local(LLMHost { 
+        host: "localhost".to_string(),
+        port: 49173
+    });
+
+    let sql = sql::sql_get_msgs_without_markdown_tokens(embedding_model.model_rid);
+    let msgs = helper_lib::sql::query_to_tuples::<(i32, String)>(db_path, &sql)?;
+    let num_msgs = msgs.len();
+    for (imsg, row) in msgs.iter().enumerate() {
+        if !keep_going.load(Ordering::Relaxed) {
+            break;
+        }
+        let embedding_endpoint = embedding_endpoint.clone();
+        info!("  Getting token count for msg {}/{}", imsg+1, num_msgs);
+        let msg_crc = row.0;
+        let markdown: &String = &row.1;
+        // println!("***\n{}\n***", markdown);
+        // println!("{}", markdown.len());
+        let markdown_short:String;
+        if markdown.len() > 500000 {
+            markdown_short = markdown.chars().take(500000).collect();
+        } else {
+            markdown_short = markdown.to_string();
+        }
+        match llm::get_token_count(embedding_endpoint, &markdown_short).await {
+            Ok(token_count) => {
+                debug!("markdown_short len: {}, token_count: {}", markdown_short.len(), token_count);
+                sql::insert_token_count(db_path, embedding_model.model_rid, msg_crc, token_count)?;
+            }
+            Err(e) => {
+                error!("Error llm::get_token_count. {}", e);
+                return Err(e);
+            }
+        }
+        // keep_going.store(false, Ordering::Relaxed);
+        // break;
+    }
+
+    Ok(())
+}
+
+async fn summarise_long_markdown(keep_going: Arc<AtomicBool>) -> Result<()> {
+    let db_path = Path::new(sql::DB_PATH_STR);
+    let word_target = 1500;
+
+    let embedding_model = sql::get_llm_model(db_path, "embedding".to_string())?;
+    
+    // let cf_access_client_secret = &env::var(&embedding_model.cf_access_client_secret_env).expect(&format!("could not get env var {}", embedding_model.cf_access_client_secret_env));
+    // let embedding_endpoint = LLMEndpoint::Cloudflare(LLMCloudflare { 
+    //     url: embedding_model.url_base, 
+    //     access_client_id: embedding_model.cf_access_client_id, 
+    //     access_client_secret: cf_access_client_secret.to_string()
+    // });
+    let summarising_model = sql::get_llm_model(db_path, "summarise".to_string())?;
+    let summarising_endpoint = LLMEndpoint::Cloudflare(LLMCloudflare { 
+        url: summarising_model.url_base, 
+        access_client_id: summarising_model.cf_access_client_id, 
+        access_client_secret: summarising_model.cf_access_client_secret
+    });
+
+    let embedding_endpoint = LLMEndpoint::Local(LLMHost { 
+        host: "localhost".to_string(),
+        port: 49173
+    });
+    // let summarising_endpoint = LLMEndpoint::Local(LLMHost { 
+    //     host: "localhost".to_string(),
+    //     port: 49180
+    // });
+
+    let sql = sql::sql_get_msgs_that_need_summarising(embedding_model.model_rid, embedding_model.max_tokens-2);
+    let msgs = helper_lib::sql::query_to_tuples::<(i32, String, u32)>(db_path, &sql)?;
+    let num_msgs = msgs.len();
+    for (imsg, row) in msgs.iter().enumerate() {
+        if !keep_going.load(Ordering::Relaxed) {
+            break;
+        }
+        let embedding_endpoint = embedding_endpoint.clone();
+        let summarising_endpoint = summarising_endpoint.clone();
+        let msg_crc = row.0;
+        let markdown = &row.1;
+        let token_count = row.2;
+        let markdown_short:String;
+        if markdown.len() > 40000 { //limit summarising from ~20000 tokens to fit in model
+            markdown_short = markdown.chars().take(40000).collect();
+        } else {
+            markdown_short = markdown.to_string();
+        }
+        let short_token_count = llm::get_token_count(embedding_endpoint.clone(), &markdown_short).await?;
+        info!("  Summarise message {} with {} tokens (shortened to {}). {}/{}", msg_crc, token_count, short_token_count, imsg+1, num_msgs);
+        let prompt = &format!("This is not a conversation, no follow-up, no questions. **Summarise the following text to {word_target} words:**\n\n{markdown_short}");
+        match llm::inference_on_text(summarising_endpoint, &prompt).await {
+            Ok(summary) => {
+                sql::update_msg_summary(db_path, msg_crc, &summary)?;
+                //get summary token count
+                let token_count = llm::get_token_count(embedding_endpoint, &summary).await?;
+                debug!("markdown_summary len: {}, summary token_count: {}", summary.len(), token_count);
+                sql::update_summary_token_count(db_path, embedding_model.model_rid, msg_crc, token_count)?;
+            }
+            Err(e) => {
+                error!("Error llm::inference_on_text summarising. {}", e);
+                return Err(e);
+            }
+        }
     }
 
     Ok(())

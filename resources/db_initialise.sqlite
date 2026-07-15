@@ -70,9 +70,9 @@ model_rid INTEGER PRIMARY KEY
 ,max_tokens INT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_models_model_type ON models(model_type);
-INSERT INTO models SELECT 1, 1, 'embedding','https://emb.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',2048 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'embedding');
-INSERT INTO models SELECT 2, 1, 'vlm','https://vlm.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'vlm');
-INSERT INTO models SELECT 3, 1, 'summarise','https://vlm.rayzinnz.com','b90805322b201e6ed655aaddff1effe9.access','CF_ACCESS_CLIENT_SECRET',131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'summarise');
+INSERT INTO models SELECT 1, 1, 'embedding','https://emb.rayzinnz.com',NULL,NULL,2048 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'embedding');
+INSERT INTO models SELECT 2, 1, 'vlm','https://vlm.rayzinnz.com',NULL,NULL,131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'vlm');
+INSERT INTO models SELECT 3, 1, 'summarise','https://vlm.rayzinnz.com',NULL,NULL,131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'summarise');
 
 CREATE TABLE IF NOT EXISTS token_counts
 (

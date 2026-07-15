@@ -10,8 +10,8 @@ pub struct LMMModel {
 	pub model_rid: i64,
 	pub model_type: String,
 	pub url_base: String,
-	pub cf_access_client_id: String,
-	pub cf_access_client_secret: String,
+	pub cf_access_client_id: Option<String>,
+	pub cf_access_client_secret: Option<String>,
 	pub max_tokens: u32,
 }
 
@@ -42,11 +42,11 @@ pub fn insert_contact(db_path:&Path, name:&str, email:&str, ex_email:&str) -> Re
 		}
 		if email2.is_empty() && !email.is_empty() {
 			let sql = db!("UPDATE contacts SET email = {} WHERE contact_rid = {}", email.to_string(), contact_rid);
-			execute_batch(db_path, &sql);
+			execute_batch(db_path, &sql)?;
 		}
 		if ex_email2.is_empty() && !ex_email.is_empty() {
 			let sql = db!("UPDATE contacts SET ex_email = {} WHERE contact_rid = {}", ex_email.to_string(), contact_rid);
-			execute_batch(db_path, &sql);
+			execute_batch(db_path, &sql)?;
 		}
 		return Ok(contact_rid);
 	};
@@ -313,7 +313,7 @@ WHERE is_active=1
 	AND model_type = {model_type_param}
 "#);
 
-	let rowop = query_single_row_to_tuple::<(i64, String, String, String, u32)>(db_path, &sql)?;
+	let rowop = query_single_row_to_tuple::<(i64, String, Option<String>, Option<String>, u32)>(db_path, &sql)?;
 	match rowop {
 		Some(row) => {
 			Ok(LMMModel {
