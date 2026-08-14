@@ -25,6 +25,7 @@ msg_crc INTEGER PRIMARY KEY
 ,md TEXT COLLATE NOCASE
 ,md_summary TEXT
 ,parent_msg_crc INT REFERENCES msgs(msg_crc)
+,embeddings_done INT
 );
 -- CREATE UNIQUE INDEX IF NOT EXISTS idx_msgs_crc ON msgs(msg_crc);
 CREATE INDEX IF NOT EXISTS idx_msgs_parent_msg_crc ON msgs(parent_msg_crc);
@@ -62,17 +63,18 @@ CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(msg_crc);
 CREATE TABLE IF NOT EXISTS models
 (
 model_rid INTEGER PRIMARY KEY
-,is_active INT
-,model_type TEXT
-,url_base TEXT
+,is_active INT NOT NULL
+,model_type TEXT NOT NULL
+,max_tokens INT NOT NULL
+,dimensions INT NOT NULL
+,url_base TEXT NOT NULL
 ,cf_access_client_id TEXT
 ,cf_access_client_secret_env TEXT
-,max_tokens INT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_models_model_type ON models(model_type);
-INSERT INTO models SELECT 1, 1, 'embedding','https://emb.rayzinnz.com',NULL,NULL,2048 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'embedding');
-INSERT INTO models SELECT 2, 1, 'vlm','https://vlm.rayzinnz.com',NULL,NULL,131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'vlm');
-INSERT INTO models SELECT 3, 1, 'summarise','https://vlm.rayzinnz.com',NULL,NULL,131072 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'summarise');
+INSERT INTO models SELECT 1, 1, 'embedding',2048,768,'https://emb.rayzinnz.com',NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'embedding');
+INSERT INTO models SELECT 2, 1, 'vlm',131072,0,'https://vlm.rayzinnz.com',NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'vlm');
+INSERT INTO models SELECT 3, 1, 'summarise',131072,0,'https://vlm.rayzinnz.com',NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_type = 'summarise');
 
 CREATE TABLE IF NOT EXISTS token_counts
 (
@@ -83,15 +85,25 @@ model_rid INT REFERENCES models(model_rid)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_token_counts ON token_counts(model_rid,msg_crc);
 
-CREATE TABLE IF NOT EXISTS embeddings
+-- CREATE TABLE IF NOT EXISTS embeddings
+-- (
+-- model_rid INT REFERENCES models(model_rid)
+-- ,msg_crc INT REFERENCES msgs(msg_crc)
+-- ,chunk INT
+-- ,i INT
+-- ,v FLOAT
+-- ,UNIQUE (model_rid,msg_crc,chunk,i)
+-- );
+-- CREATE INDEX IF NOT EXISTS idx_embeddings ON embeddings(model_rid,msg_crc,chunk);
+
+CREATE TABLE IF NOT EXISTS msg_embeddings
 (
 model_rid INT REFERENCES models(model_rid)
 ,msg_crc INT REFERENCES msgs(msg_crc)
-,i INT
-,v FLOAT
-,UNIQUE (model_rid,msg_crc,i)
+,chunk INT
+,idx INT
+,UNIQUE (model_rid,msg_crc,chunk,idx)
 );
-CREATE INDEX IF NOT EXISTS idx_embeddings ON embeddings(model_rid,msg_crc);
 
 
 --fts5 for body md

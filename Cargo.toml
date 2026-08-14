@@ -5,11 +5,14 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1"
+bytemuck = "1.25.2"
 chrono = "0.x"
 crc-fast = "1"
-helper_lib = { git = "https://github.com/rayzinnz/rust-helper-lib.git", features = ["log", "datetime", "llm", "markdown", "quitter", "sql"] }
+helper_lib = { git = "https://github.com/rayzinnz/rust-helper-lib.git", features = ["log", "datetime", "llm", "markdown", "paths", "quitter", "sql"] }
 log = "0.x"
+nalgebra = "0.35.0"
 pst_reader = { git = "https://github.com/rayzinnz/pst-reader.git" }
 rusqlite = { version = "0.x", features = ["bundled"] }
 simplelog = "0.x"
 tokio = { version = "1", features = ["full"] }
+# vecstore = { version = "1", features = [] }
