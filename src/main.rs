@@ -33,12 +33,15 @@ async fn main() -> Result<()> {
     // println!("{:?}", z);
     let y = na::DVector::from_vec(z);
     let scores = score_embeddings(&y, &x);
-    println!("scores: {:?}\nlen: {}", scores, scores.len());
+    // println!("scores: {:?}\nlen: {}", scores, scores.len());
     let k = 10;
     let mut indexed: Vec<(usize, f32)> = scores.iter().copied().enumerate().collect();
     indexed.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
     let top_k_indices: Vec<usize> = indexed.iter().take(k).map(|(i, _)| *i).collect();
     println!("top_k_indices: {:?}", top_k_indices);
+    //msg from embedding index
+    let x = sql::get_msg_from_embedding_idx(db_path, 1, top_k_indices[0])?;
+    println!("{:?}", x);
 
     keep_going.store(false, Ordering::Relaxed);
 
@@ -321,7 +324,7 @@ async fn get_embeddings(keep_going: Arc<AtomicBool>) -> Result<()> {
                 info!("    chunk {}: {}-{} ({}). Tokens: {}", ichunk, from_char, from_char+char_len,char_len, chunk_token_count);
                 match llm::get_embeddings_f32(embedding_endpoint.clone(), &chunk).await {
                     Ok(embeddings) => {
-                        println!("{:?}", embeddings);
+                        // println!("{:?}", embeddings);
                         // sql::insert_embeddings(db_path, embedding_model.model_rid, msg_crc, ichunk, &embeddings)?;
                         // vec_db.upsert(format!("{}:{}", msg_crc, ichunk), embeddings, vec_metadata.clone())?;
                         // vec_db.save()?;

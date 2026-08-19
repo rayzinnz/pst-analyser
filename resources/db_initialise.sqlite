@@ -23,7 +23,7 @@ msg_crc INTEGER PRIMARY KEY
 ,text TEXT COLLATE NOCASE
 ,html TEXT COLLATE NOCASE
 ,md TEXT COLLATE NOCASE
-,md_summary TEXT
+-- ,md_summary TEXT
 ,parent_msg_crc INT REFERENCES msgs(msg_crc)
 ,embeddings_done INT
 );
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS token_counts
 model_rid INT REFERENCES models(model_rid)
 ,msg_crc INT REFERENCES msgs(msg_crc)
 ,full_count INT
-,summary_count INT
+-- ,summary_count INT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_token_counts ON token_counts(model_rid,msg_crc);
 
@@ -104,7 +104,7 @@ model_rid INT REFERENCES models(model_rid)
 ,idx INT
 ,UNIQUE (model_rid,msg_crc,chunk,idx)
 );
-
+CREATE INDEX IF NOT EXISTS idx_msg_embeddings_idx ON msg_embeddings(idx);
 
 --fts5 for body md
 CREATE VIRTUAL TABLE IF NOT EXISTS fi USING fts5(md, content='msgs', content_rowid='msg_crc');

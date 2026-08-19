@@ -357,49 +357,49 @@ VALUES ({model_rid},{msg_crc},{token_count})
 	Ok(execute_batch(db_path, &sql)?)
 }
 
-pub fn update_summary_token_count(db_path:&Path, model_rid:i64,msg_crc:i32,token_count:u32) -> Result<()> {
-	let sql = format!(r#"
-UPDATE token_counts
-SET summary_count={token_count}
-WHERE model_rid={model_rid} AND msg_crc={msg_crc}
-"#);
-	Ok(execute_batch(db_path, &sql)?)
-}
+// pub fn update_summary_token_count(db_path:&Path, model_rid:i64,msg_crc:i32,token_count:u32) -> Result<()> {
+// 	let sql = format!(r#"
+// UPDATE token_counts
+// SET summary_count={token_count}
+// WHERE model_rid={model_rid} AND msg_crc={msg_crc}
+// "#);
+// 	Ok(execute_batch(db_path, &sql)?)
+// }
 
-pub fn sql_get_msgs_that_need_summarising(model_rid:i64, token_limit:u32) -> String {
-	format!(r#"
-SELECT m.msg_crc,m.md,tk.full_count
-FROM msgs m
-	JOIN 
-		(
-			SELECT tc.msg_crc,tc.full_count
-			FROM token_counts tc
-			WHERE tc.model_rid={model_rid}
-				AND tc.full_count > {token_limit}
-		) AS tk ON tk.msg_crc=m.msg_crc
-WHERE m.md IS NOT NULL
-	AND m.md_summary IS NULL
-"#)
-}
+// pub fn sql_get_msgs_that_need_summarising(model_rid:i64, token_limit:u32) -> String {
+// 	format!(r#"
+// SELECT m.msg_crc,m.md,tk.full_count
+// FROM msgs m
+// 	JOIN 
+// 		(
+// 			SELECT tc.msg_crc,tc.full_count
+// 			FROM token_counts tc
+// 			WHERE tc.model_rid={model_rid}
+// 				AND tc.full_count > {token_limit}
+// 		) AS tk ON tk.msg_crc=m.msg_crc
+// WHERE m.md IS NOT NULL
+// 	AND m.md_summary IS NULL
+// "#)
+// }
 
-pub fn update_msg_summary(
-	db_path: &Path,
-	msg_crc: i32,
-	md_summary: &str,
-) -> Result<()> {
+// pub fn update_msg_summary(
+// 	db_path: &Path,
+// 	msg_crc: i32,
+// 	md_summary: &str,
+// ) -> Result<()> {
 
-	let msg_crc = dbfmt_t(&msg_crc);
-	let md_summary = dbfmt_t(&md_summary.to_string());
+// 	let msg_crc = dbfmt_t(&msg_crc);
+// 	let md_summary = dbfmt_t(&md_summary.to_string());
 
-	let sql = format!(
-		r#"
-UPDATE msgs
-SET md_summary = {md_summary}
-WHERE msg_crc = {msg_crc}
-"#
-	);
-	Ok(execute_batch(db_path, &sql)?)
-}
+// 	let sql = format!(
+// 		r#"
+// UPDATE msgs
+// SET md_summary = {md_summary}
+// WHERE msg_crc = {msg_crc}
+// "#
+// 	);
+// 	Ok(execute_batch(db_path, &sql)?)
+// }
 
 pub fn get_msgs_that_need_embeddings(db_path: &Path, model_rid:i64) -> Result<Vec<(i32, String, u32)>> {
 	let sql = format!(r#"
@@ -461,3 +461,14 @@ WHERE msg_crc = {msg_crc}
 	Ok(execute_batch(db_path, &sql)?)
 }
 
+pub fn get_msg_from_embedding_idx(db_path: &Path, model_rid:i64, embedding_idx:usize) -> Result<Vec<(i32, String)>> {
+	let sql = format!(r#"
+SELECT m.msg_crc,m.md
+FROM msg_embeddings me
+	JOIN msgs m
+		ON m.msg_crc=me.msg_crc
+WHERE me.idx={embedding_idx}
+	AND me.model_rid={model_rid}
+"#);
+	Ok(helper_lib::sql::query_to_tuples::<(i32, String)>(db_path, &sql)?)
+}
